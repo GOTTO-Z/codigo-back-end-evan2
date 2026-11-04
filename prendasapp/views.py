@@ -14,7 +14,7 @@ from .models import Prenda
 
 
 
-def validar_prenda(nombre, descripcion, imagen=None):
+def validar_prenda(nombre, descripcion, imagen=None, imagen_obligatoria=False):
     errores = []
     nombre = (nombre or '').strip()
     descripcion = (descripcion or '').strip()
@@ -31,7 +31,9 @@ def validar_prenda(nombre, descripcion, imagen=None):
     elif len(descripcion) < 5:
         errores.append('Debe tener un mínimo de 5 caracteres.')
 
-    if imagen and not imagen.content_type.startswith('image/'):
+    if imagen_obligatoria and not imagen:
+        errores.append('La imagen es obligatoria.')
+    elif imagen and not imagen.content_type.startswith('image/'):
         errores.append('Solo se puede subir una imagen como archivo.')
 
     return errores
@@ -70,7 +72,7 @@ def crear_prenda(request):
         disponible = 'disponible' in request.POST
         imagen = request.FILES.get('imagen')
 
-        errores = validar_prenda(nombre, descripcion, imagen)
+        errores = validar_prenda(nombre, descripcion, imagen, imagen_obligatoria=True)
         if errores:
             return render(request, 'prendasapp/crear.html', {
                 'errores': errores,
@@ -103,7 +105,7 @@ def editar_prenda(request, id):
         descripcion = request.POST.get('descripcion', '')
         imagen = request.FILES.get('imagen')
 
-        errores = validar_prenda(nombre, descripcion, imagen)
+        errores = validar_prenda(nombre, descripcion, imagen, imagen_obligatoria=True)
         if errores:
             return render(request, 'prendasapp/editar.html', {
                 'prenda': prenda,
@@ -174,6 +176,25 @@ class LoginApiView(APIView):
             'error': 'Usuario o contraseña incorrectos'
         }, status=status.HTTP_401_UNAUTHORIZED)
 
+
+class LogoutApiView(APIView):
+    
+    # Vista de API para cerrar sesión destruyendo el token del usuario.
+    
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        try:
+            # Elimina el token del usuario actual para invalidar la sesión
+            request.user.auth_token.delete()
+            return Response({
+                'mensaje': 'Sesión cerrada correctamente (Token eliminado).'
+            }, status=status.HTTP_200_OK)
+        except AttributeError:
+            return Response({
+                'error': 'El usuario no tiene un token activo.'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
 class PrendaApiView(APIView):
 

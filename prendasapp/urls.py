@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path('', views.login_pagina, name= 'login_pagina'),
+    path('api/logout/', views.LogoutApiView.as_view(), name='api_logout'),
     path('prendas/', views.inicio, name= 'inicio'),
     path('logout/', views.logout_vista, name='logout'),
     path('api/prendas/', views.PrendaApiView.as_view(), name='api_prendas'),
