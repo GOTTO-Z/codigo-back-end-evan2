@@ -189,18 +189,12 @@
     <div class="contenedor">
         <h2>Editar Prenda</h2>
 
-        
-        {% if errores %}
-            <div class="errores-contenedor">
-                <ul>
-                    {% for error in errores %}
-                        <li>{{ error }}</li>
-                    {% endfor %}
-                </ul>
-            </div>
-        {% endif %}
+        <!-- Contenedor de errores (los llena el script con las respuestas de la API) -->
+        <div class="errores-contenedor" id="erroresContenedor" style="display: none;">
+            <ul id="listaErrores"></ul>
+        </div>
 
-        <form method="POST" enctype="multipart/form-data">
+        <form id="formEditar" method="POST" enctype="multipart/form-data">
             {% csrf_token %}
 
             <div class="form-group">
@@ -210,7 +204,7 @@
 
             <div class="form-group">
                 <label for="descripcion">Descripción</label>
-                <textarea id="descripcion" name="descripcion" maxlength="250" required>{{ datos.descripcion|default_if_none:'' }}</textarea>
+                <textarea id="descripcion" name="descripcion" maxlength="250" required>{{ prenda.descripcion }}</textarea>
             </div>
 
             <div class="checkbox-group">
@@ -229,13 +223,63 @@
                 <label for="imagen">Cambiar o subir nueva imagen</label>
                 <input type="file" id="imagen" name="imagen" accept="image/*">
             </div>
-            
+
             <div class="botones">
                 <a href="{% url 'inicio' %}" class="btn btn-volver">Volver al catálogo</a>
                 <button type="submit" class="btn btn-guardar">Guardar cambios</button>
             </div>
         </form>
     </div>
+
+    <script>
+        const formEditar = document.getElementById('formEditar');
+        const cajaErrores = document.getElementById('erroresContenedor');
+        const listaErrores = document.getElementById('listaErrores');
+
+        function mostrarErrores(errores) {
+            listaErrores.innerHTML = '';
+            errores.forEach(function (texto) {
+                const li = document.createElement('li');
+                li.textContent = texto;
+                listaErrores.appendChild(li);
+            });
+            cajaErrores.style.display = 'block';
+        }
+
+        formEditar.addEventListener('submit', async function (e) {
+            e.preventDefault();   // evita el POST normal del formulario
+            cajaErrores.style.display = 'none';
+
+            const token = sessionStorage.getItem('token');
+            const datos = new FormData(formEditar);
+
+            // Un checkbox sin marcar no se envía, así que se manda explícito
+            datos.set('disponible', document.getElementById('disponible').checked);
+
+            try {
+                const respuesta = await fetch("/api/prendas/{{ prenda.id }}/", {
+                    method: 'PUT',
+                    headers: {
+                        'Authorization': `Token ${token}`
+                        // Sin Content-Type: el navegador lo define con FormData
+                    },
+                    body: datos
+                });
+
+                if (respuesta.ok) {
+                    window.location.href = "{% url 'inicio' %}";
+                } else if (respuesta.status === 401) {
+                    mostrarErrores(['Tu sesión de API expiró. Vuelve a iniciar sesión.']);
+                } else {
+                    const resultado = await respuesta.json();
+                    mostrarErrores(resultado.errores || [resultado.error || 'No se pudo guardar.']);
+                }
+            } catch (error) {
+                console.error('Error al editar:', error);
+                mostrarErrores(['Error de conexión con el servidor.']);
+            }
+        });
+    </script>
 
 </body>
 </html>

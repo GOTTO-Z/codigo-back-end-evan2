@@ -93,14 +93,37 @@
         <h1>Gustavini</h1>
         <p>¿Estás seguro de que deseas eliminar permanentemente esta prenda? <span class="prenda-nombre">"{{ prenda.nombre }}"</span></p>
         
-        <form method="POST">
-            {% csrf_token %}
-            <div class="botones">
-                <a href="{% url 'inicio' %}" class="btn btn-cancelar">Cancelar</a>
-                <button type="submit" class="btn btn-eliminar">Sí, eliminar</button>
-            </div>
-        </form>
+        <div class="botones">
+            <a href="{% url 'inicio' %}" class="btn btn-cancelar">Cancelar</a>
+            <button type="button" id="btnEliminar" class="btn btn-eliminar">Sí, eliminar</button>
+        </div>
     </div>
+
+    <script>
+        document.getElementById('btnEliminar').addEventListener('click', async function () {
+            const token = sessionStorage.getItem('token');
+
+            try {
+                const respuesta = await fetch("/api/prendas/{{ prenda.id }}/", {
+                    method: 'DELETE',
+                    headers: {
+                        'Authorization': `Token ${token}`
+                    }
+                });
+
+                if (respuesta.ok) {
+                    window.location.href = "{% url 'inicio' %}";
+                } else if (respuesta.status === 401) {
+                    alert('Tu sesión de API expiró. Vuelve a iniciar sesión.');
+                } else {
+                    alert('No se pudo eliminar la prenda.');
+                }
+            } catch (error) {
+                console.error('Error al eliminar:', error);
+                alert('Error de conexión con el servidor.');
+            }
+        });
+    </script> 
 
 </body>
 </html>
