@@ -184,6 +184,7 @@
                 name="username"
                 placeholder="Ingresa tu usuario"
                 autocomplete="username"
+                maxlength="20"
                 required
             >
 
@@ -194,6 +195,7 @@
                 name="password"
                 placeholder="Ingresa tu contraseña"
                 autocomplete="current-password"
+                maxlength="20"
                 required
             >
 
@@ -233,7 +235,7 @@
                 const datos = await respuesta.json();
 
                 if (respuesta.ok) {
-                    sessionStorage.setItem('token', datos.token);
+                    sessionStorage.setItem('access', datos.access);
 
                     mensaje.textContent = 'Inicio de sesión correcto';
                     mensaje.className = 'exito';

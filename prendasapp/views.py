@@ -1,15 +1,20 @@
-from django.shortcuts import render, redirect, get_object_or_404
-from django.http import HttpResponse
-from django.contrib.auth import authenticate, login, logout
-from django.contrib.auth.decorators import login_required
+import secrets
 
-from rest_framework.views import APIView
-from rest_framework.response import Response
+from django.conf import settings
+from django.contrib.auth import authenticate
+from django.shortcuts import render, redirect, get_object_or_404
+from django.utils import timezone
+
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from rest_framework.authtoken.models import Token
-from rest_framework.authentication import TokenAuthentication
-from .models import Prenda
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from .decoradores import sesion_requerida
+from .models import Prenda, Sesion
 
 
 def validar_prenda(nombre, descripcion, imagen=None, imagen_obligatoria=False):
@@ -54,7 +59,7 @@ def a_booleano(valor):
 
 
 
-@login_required
+@sesion_requerida
 def inicio(request):
     prendas = Prenda.objects.all()
     return render(request, 'prendasapp/inicio.html', {
@@ -62,7 +67,7 @@ def inicio(request):
     })
 
 
-@login_required
+@sesion_requerida
 def crear_prenda(request):
     if request.method == 'POST':
         nombre = request.POST.get('nombre', '')
@@ -87,7 +92,7 @@ def crear_prenda(request):
     return render(request, 'prendasapp/crear.html')
 
 
-@login_required
+@sesion_requerida
 def detalle_prenda(request, id):
     prenda = get_object_or_404(Prenda, id=id)
     return render(request, 'prendasapp/detalle.html', {
@@ -95,7 +100,7 @@ def detalle_prenda(request, id):
     })
 
 
-@login_required
+@sesion_requerida
 def editar_prenda(request, id):
     prenda = get_object_or_404(Prenda, id=id)
     if request.method == 'POST':
@@ -125,7 +130,7 @@ def editar_prenda(request, id):
     })
 
 
-@login_required
+@sesion_requerida
 def eliminar_prenda(request, id):
     prenda = get_object_or_404(Prenda, id=id)
     if request.method == 'POST':
@@ -137,69 +142,122 @@ def eliminar_prenda(request, id):
 
 
 def login_pagina(request):
+    sesion_id = request.COOKIES.get('sesion_id')
+    if sesion_id and Sesion.objects.filter(
+            session_id=sesion_id, revocada=False, expira__gt=timezone.now()).exists():
+        return redirect('inicio')
     return render(request, 'prendasapp/login.html')
 
 
 def logout_vista(request):
-    logout(request)
-    return redirect('login_pagina')
+    sesion_id = request.COOKIES.get('sesion_id')
+    if sesion_id:
+        Sesion.objects.filter(session_id=sesion_id).update(revocada=True)
+    respuesta = redirect('login_pagina')
+    respuesta.delete_cookie('sesion_id')
+    respuesta.delete_cookie('refresh_token', path='/api/')
+    return respuesta
 
 
 
 
 class LoginApiView(APIView):
-
     authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
-        
         username = request.data.get('username')
         password = request.data.get('password')
-
-        
         usuario = authenticate(username=username, password=password)
 
-        if usuario is not None:
-            
-            login(request._request, usuario)
+        if usuario is None:
+            return Response({'error': 'Usuario o contraseña incorrectos'},
+                            status=status.HTTP_401_UNAUTHORIZED)
 
-            
-            token, creado = Token.objects.get_or_create(user=usuario)
+        refresh = RefreshToken.for_user(usuario)
+        duracion = settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME']
 
-            return Response({
-                'mensaje': 'Autenticación correcta',
-                'usuario': usuario.username,
-                'token': token.key
-            }, status=status.HTTP_200_OK)
+        sesion = Sesion.objects.create(
+            usuario=usuario,
+            session_id=secrets.token_urlsafe(32),
+            refresh_jti=str(refresh['jti']),
+            expira=timezone.now() + duracion,
+            ip=request.META.get('REMOTE_ADDR'),
+            user_agent=request.META.get('HTTP_USER_AGENT', '')[:255],
+        )
 
-        return Response({
-            'error': 'Usuario o contraseña incorrectos'
-        }, status=status.HTTP_401_UNAUTHORIZED)
+        respuesta = Response({
+            'mensaje': 'Autenticación correcta',
+            'usuario': usuario.username,
+            'access': str(refresh.access_token),
+            'refresh': str(refresh),
+        }, status=status.HTTP_200_OK)
+
+        max_age = int(duracion.total_seconds())
+        respuesta.set_cookie('sesion_id', sesion.session_id,
+                             max_age=max_age, httponly=True, samesite='Lax')
+        respuesta.set_cookie('refresh_token', str(refresh),
+                             max_age=max_age, httponly=True, samesite='Lax', path='/api/')
+        return respuesta
+
+
+class RefreshApiView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        token = request.data.get('refresh') or request.COOKIES.get('refresh_token')
+        if not token:
+            return Response({'error': 'Refresh token ausente.'},
+                            status=status.HTTP_401_UNAUTHORIZED)
+        try:
+            refresh = RefreshToken(token)   # valida firma, vencimiento y blacklist
+        except TokenError:
+            return Response({'error': 'Refresh token inválido o vencido.'},
+                            status=status.HTTP_401_UNAUTHORIZED)
+
+        sesion = Sesion.objects.filter(refresh_jti=str(refresh['jti'])).first()
+        if sesion is None or not sesion.esta_vigente():
+            return Response({'error': 'La sesión fue cerrada o expiró.'},
+                            status=status.HTTP_401_UNAUTHORIZED)
+
+        return Response({'access': str(refresh.access_token)},
+                        status=status.HTTP_200_OK)
 
 
 class LogoutApiView(APIView):
-    """
-    Vista de API para cerrar sesión destruyendo el token del usuario.
-    """
-    authentication_classes = [TokenAuthentication]
-    permission_classes = [IsAuthenticated]
+    authentication_classes = []
+    permission_classes = [AllowAny]
 
     def post(self, request):
-        try:
-            # Elimina el token del usuario actual para invalidar la sesión
-            request.user.auth_token.delete()
-            return Response({
-                'mensaje': 'Sesión cerrada correctamente (Token eliminado).'
-            }, status=status.HTTP_200_OK)
-        except AttributeError:
-            return Response({
-                'error': 'El usuario no tiene un token activo.'
-            }, status=status.HTTP_400_BAD_REQUEST)
+        token = request.data.get('refresh') or request.COOKIES.get('refresh_token')
+        sesion = None
+
+        if token:
+            try:
+                refresh = RefreshToken(token)
+                sesion = Sesion.objects.filter(refresh_jti=str(refresh['jti'])).first()
+                refresh.blacklist()   # el refresh token ya no sirve
+            except TokenError:
+                pass
+
+        if sesion is None and request.COOKIES.get('sesion_id'):
+            sesion = Sesion.objects.filter(session_id=request.COOKIES['sesion_id']).first()
+
+        if sesion:
+            sesion.revocada = True
+            sesion.save(update_fields=['revocada'])
+
+        respuesta = Response({'mensaje': 'Sesión cerrada y revocada correctamente.'},
+                             status=status.HTTP_200_OK)
+        respuesta.delete_cookie('sesion_id')
+        respuesta.delete_cookie('refresh_token', path='/api/')
+        return respuesta
+
 
 class PrendaApiView(APIView):
 
-    authentication_classes = [TokenAuthentication]
+    authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
 
     
@@ -235,7 +293,7 @@ class PrendaApiView(APIView):
 
 class PrendaDetalleApiView(APIView):
 
-    authentication_classes = [TokenAuthentication]
+    authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
 
     def obtener(self, id):

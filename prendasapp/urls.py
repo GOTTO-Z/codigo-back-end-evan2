@@ -15,4 +15,6 @@ urlpatterns = [
     path('eliminar/<int:id>/', views.eliminar_prenda, name='eliminar_prenda'),
 
     path('api/login/', views.LoginApiView.as_view(), name='login_api'),
+    path('api/token/refresh/', views.RefreshApiView.as_view(), name='token_refresh'),
+    path('api/logout/', views.LogoutApiView.as_view(), name='logout_api'),
 ]

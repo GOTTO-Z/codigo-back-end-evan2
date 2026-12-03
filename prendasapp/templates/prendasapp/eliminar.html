@@ -1,3 +1,4 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -99,31 +100,29 @@
         </div>
     </div>
 
+     <script src="{% static 'prendasapp/auth.js' %}"></script>
     <script>
         document.getElementById('btnEliminar').addEventListener('click', async function () {
-            const token = sessionStorage.getItem('token');
-
             try {
-                const respuesta = await fetch("/api/prendas/{{ prenda.id }}/", {
-                    method: 'DELETE',
-                    headers: {
-                        'Authorization': `Token ${token}`
-                    }
+                const respuesta = await fetchAuth("/api/prendas/{{ prenda.id }}/", {
+                    method: 'DELETE'
                 });
 
                 if (respuesta.ok) {
                     window.location.href = "{% url 'inicio' %}";
-                } else if (respuesta.status === 401) {
-                    alert('Tu sesión de API expiró. Vuelve a iniciar sesión.');
-                } else {
+                } else if (respuesta.status === 404) {
+                    alert('La prenda ya no existe.');
+                    window.location.href = "{% url 'inicio' %}";
+                } else if (respuesta.status !== 401) {
                     alert('No se pudo eliminar la prenda.');
                 }
+                // En caso de 401, fetchAuth ya te manda al login
             } catch (error) {
                 console.error('Error al eliminar:', error);
                 alert('Error de conexión con el servidor.');
             }
         });
-    </script> 
+    </script>
 
 </body>
 </html>

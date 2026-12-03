@@ -1,3 +1,4 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -231,6 +232,7 @@
         </form>
     </div>
 
+   <script src="{% static 'prendasapp/auth.js' %}"></script>
     <script>
         const formEditar = document.getElementById('formEditar');
         const cajaErrores = document.getElementById('erroresContenedor');
@@ -250,30 +252,26 @@
             e.preventDefault();   // evita el POST normal del formulario
             cajaErrores.style.display = 'none';
 
-            const token = sessionStorage.getItem('token');
             const datos = new FormData(formEditar);
 
             // Un checkbox sin marcar no se envía, así que se manda explícito
             datos.set('disponible', document.getElementById('disponible').checked);
 
             try {
-                const respuesta = await fetch("/api/prendas/{{ prenda.id }}/", {
+                // fetchAuth agrega el Bearer token y lo renueva si venció
+                const respuesta = await fetchAuth("/api/prendas/{{ prenda.id }}/", {
                     method: 'PUT',
-                    headers: {
-                        'Authorization': `Token ${token}`
-                        // Sin Content-Type: el navegador lo define con FormData
-                    },
                     body: datos
+                    // Sin Content-Type: el navegador lo define con FormData
                 });
 
                 if (respuesta.ok) {
                     window.location.href = "{% url 'inicio' %}";
-                } else if (respuesta.status === 401) {
-                    mostrarErrores(['Tu sesión de API expiró. Vuelve a iniciar sesión.']);
-                } else {
+                } else if (respuesta.status !== 401) {
                     const resultado = await respuesta.json();
                     mostrarErrores(resultado.errores || [resultado.error || 'No se pudo guardar.']);
                 }
+                // En caso de 401, fetchAuth ya te manda al login
             } catch (error) {
                 console.error('Error al editar:', error);
                 mostrarErrores(['Error de conexión con el servidor.']);
