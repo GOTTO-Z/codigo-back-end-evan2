@@ -161,7 +161,7 @@
             h1 {
                 font-size: 22px;
             }
-        }    
+        }
     </style>
 </head>
 
@@ -176,6 +176,7 @@
         </p>
 
         <form id="formLogin">
+            {% csrf_token %}
 
             <label for="username">Usuario:</label>
             <input
@@ -214,15 +215,17 @@
 
             const username = document.getElementById('username').value;
             const password = document.getElementById('password').value;
+            const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
 
             mensaje.textContent = '';
             mensaje.className = '';
 
             try {
-                const respuesta = await fetch('/api/login/', {
+                const respuesta = await fetch('/web/login/', {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json'
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrfToken
                     },
                     body: JSON.stringify({
                         username: username,
@@ -233,8 +236,6 @@
                 const datos = await respuesta.json();
 
                 if (respuesta.ok) {
-                    sessionStorage.setItem('token', datos.token);
-
                     mensaje.textContent = 'Inicio de sesión correcto';
                     mensaje.className = 'exito';
 

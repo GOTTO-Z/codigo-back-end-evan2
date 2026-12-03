@@ -23,7 +23,115 @@ from .models import Prenda
 
 
 # =====================================================
-# HELPERS Y VALIDACIONES DE PRENDA
+# AUTENTICACION WEB MEDIANTE SESION DJANGO
+# =====================================================
+
+
+def sesion_web_requerida(vista):
+    """
+    Comprueba que exista una sesión web válida.
+    Renueva el Access Token cuando expira.
+    """
+
+    @wraps(vista)
+    def funcion(request, *args, **kwargs):
+        access = request.session.get("access")
+        refresh = request.session.get("refresh")
+
+        if not access or not refresh:
+            request.session.flush()
+            return redirect("/")
+
+        try:
+            AccessToken(access)
+        except TokenError:
+            try:
+                serializer = TokenRefreshSerializer(data={"refresh": refresh})
+                serializer.is_valid(raise_exception=True)
+
+                nuevos_tokens = serializer.validated_data
+                request.session["access"] = nuevos_tokens["access"]
+
+                if "refresh" in nuevos_tokens:
+                    request.session["refresh"] = nuevos_tokens["refresh"]
+            except Exception:
+                request.session.flush()
+                return redirect("/")
+
+        return vista(request, *args, **kwargs)
+
+    return funcion
+
+
+# =====================================================
+# AUTENTICACION JWT DESDE LA SESION WEB
+# =====================================================
+
+
+class SessionJWTAuthentication(BaseAuthentication):
+    """
+    Permite que las API REST utilicen el JWT almacenado
+    en la sesión Django cuando no reciben un Bearer Token.
+
+    También renueva automáticamente el Access Token.
+    """
+
+    def authenticate(self, request):
+        access = request.session.get("access")
+        refresh = request.session.get("refresh")
+
+        # Si no hay sesión JWT, permite continuar con
+        # el siguiente método de autenticación.
+        if not access and not refresh:
+            return None
+
+        if not access or not refresh:
+            request.session.flush()
+            raise AuthenticationFailed("Sesión expirada. Inicia sesión nuevamente.")
+
+        # Exigir CSRF cuando se utiliza autenticación por sesión.
+        SessionAuthentication().enforce_csrf(request)
+
+        jwt_auth = JWTAuthentication()
+
+        try:
+            validated_token = jwt_auth.get_validated_token(access)
+        except TokenError:
+            # Access vencido: intentar renovar con Refresh.
+            try:
+                serializer = TokenRefreshSerializer(data={"refresh": refresh})
+                serializer.is_valid(raise_exception=True)
+
+                nuevos_tokens = serializer.validated_data
+                request.session["access"] = nuevos_tokens["access"]
+
+                if "refresh" in nuevos_tokens:
+                    request.session["refresh"] = nuevos_tokens["refresh"]
+
+                validated_token = jwt_auth.get_validated_token(
+                    request.session["access"]
+                )
+            except Exception:
+                request.session.flush()
+                raise AuthenticationFailed(
+                    "Tu sesión ha expirado. Inicia sesión nuevamente."
+                )
+
+        try:
+            usuario = jwt_auth.get_user(validated_token)
+
+            if not usuario.is_active:
+                request.session.flush()
+                raise AuthenticationFailed("Usuario desactivado.")
+        except AuthenticationFailed:
+            request.session.flush()
+            raise
+
+        return (usuario, validated_token)
+
+
+# =====================================================
+# UTILIDADES DE PRENDAS
 # =====================================================
 
 
@@ -71,102 +179,6 @@ def a_booleano(valor):
 
 
 # =====================================================
-# AUTENTICACIÓN WEB MEDIANTE SESIÓN DJANGO + JWT
-# =====================================================
-
-
-def sesion_web_requerida(vista):
-    """
-    Comprueba que exista una sesión web válida con tokens JWT.
-    Renueva automáticamente el Access Token cuando expira.
-    """
-
-    @wraps(vista)
-    def funcion(request, *args, **kwargs):
-        access = request.session.get("access")
-        refresh = request.session.get("refresh")
-
-        if not access or not refresh:
-            request.session.flush()
-            return redirect("login_pagina")
-
-        try:
-            AccessToken(access)
-        except TokenError:
-            try:
-                serializer = TokenRefreshSerializer(data={"refresh": refresh})
-                serializer.is_valid(raise_exception=True)
-                nuevos_tokens = serializer.validated_data
-
-                request.session["access"] = nuevos_tokens["access"]
-                if "refresh" in nuevos_tokens:
-                    request.session["refresh"] = nuevos_tokens["refresh"]
-            except Exception:
-                request.session.flush()
-                return redirect("login_pagina")
-
-        return vista(request, *args, **kwargs)
-
-    return funcion
-
-
-class SessionJWTAuthentication(BaseAuthentication):
-    """
-    Permite que las API REST utilicen el JWT almacenado
-    en la sesión Django cuando no reciben un Bearer Token.
-    """
-
-    def authenticate(self, request):
-        access = request.session.get("access")
-        refresh = request.session.get("refresh")
-
-        # Si no hay sesión JWT, delega al siguiente autenticador (ej. Bearer Token)
-        if not access and not refresh:
-            return None
-
-        if not access or not refresh:
-            request.session.flush()
-            raise AuthenticationFailed("Sesión expirada. Inicia sesión nuevamente.")
-
-        # Exige token CSRF cuando la petición proviene de una sesión web
-        SessionAuthentication().enforce_csrf(request)
-
-        jwt_auth = JWTAuthentication()
-
-        try:
-            validated_token = jwt_auth.get_validated_token(access)
-        except TokenError:
-            try:
-                serializer = TokenRefreshSerializer(data={"refresh": refresh})
-                serializer.is_valid(raise_exception=True)
-                nuevos_tokens = serializer.validated_data
-
-                request.session["access"] = nuevos_tokens["access"]
-                if "refresh" in nuevos_tokens:
-                    request.session["refresh"] = nuevos_tokens["refresh"]
-
-                validated_token = jwt_auth.get_validated_token(
-                    request.session["access"]
-                )
-            except Exception:
-                request.session.flush()
-                raise AuthenticationFailed(
-                    "Tu sesión ha expirado. Inicia sesión nuevamente."
-                )
-
-        try:
-            usuario = jwt_auth.get_user(validated_token)
-            if not usuario.is_active:
-                request.session.flush()
-                raise AuthenticationFailed("Usuario desactivado.")
-        except AuthenticationFailed:
-            request.session.flush()
-            raise
-
-        return (usuario, validated_token)
-
-
-# =====================================================
 # LOGIN Y LOGOUT (WEB + API)
 # =====================================================
 
@@ -174,6 +186,7 @@ class SessionJWTAuthentication(BaseAuthentication):
 def login_pagina(request):
     if request.session.get("access") and request.session.get("refresh"):
         return redirect("inicio")
+
     return render(request, "prendasapp/login.html")
 
 
@@ -260,6 +273,28 @@ class LoginApiView(APIView):
             {"error": "Usuario o contraseña incorrectos."},
             status=status.HTTP_401_UNAUTHORIZED,
         )
+
+
+# =====================================================
+# CERRAR SESION
+# =====================================================
+
+
+@require_POST
+def cerrar_sesion(request):
+    refresh = request.session.get("refresh")
+
+    if refresh:
+        try:
+            token = RefreshToken(refresh)
+            token.blacklist()
+        except (TokenError, AttributeError):
+            pass
+
+    # Destruir la sesión Django.
+    request.session.flush()
+
+    return JsonResponse({"mensaje": "Sesión cerrada correctamente"})
 
 
 # =====================================================
@@ -362,7 +397,11 @@ class PrendaDetalleApiView(APIView):
 
         if nombre is None or descripcion is None:
             return Response(
-                {"errores": ["Debes enviar los campos obligatorios: nombre y descripcion."]},
+                {
+                    "errores": [
+                        "Debes enviar los campos obligatorios: nombre y descripcion."
+                    ]
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

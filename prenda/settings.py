@@ -140,3 +140,6 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ],
 }
+
+#User> Gotoh
+#Password> gato123S
