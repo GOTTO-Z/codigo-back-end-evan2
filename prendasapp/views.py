@@ -281,6 +281,33 @@ class PrendaDetalleApiView(APIView):
             'prenda': prenda_a_dict(prenda)
         }, status=status.HTTP_200_OK)
 
+    def patch(self, request, id):
+        prenda = self.obtener(id)
+        if prenda is None:
+            return Response({'error': 'La prenda no existe.'},
+                            status=status.HTTP_404_NOT_FOUND)
+
+        nombre = request.data.get('nombre', prenda.nombre)
+        descripcion = request.data.get('descripcion', prenda.descripcion)
+        imagen = request.FILES.get('imagen')
+
+        errores = validar_prenda(nombre, descripcion, imagen)
+        if errores:
+            return Response({'errores': errores},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        prenda.nombre = nombre.strip()
+        prenda.descripcion = descripcion.strip()
+        if 'disponible' in request.data:
+            prenda.disponible = a_booleano(request.data.get('disponible'))
+        if imagen:
+            prenda.imagen = imagen
+        prenda.save()
+        return Response({
+            'mensaje': 'Prenda actualizada parcialmente',
+            'prenda': prenda_a_dict(prenda)
+        }, status=status.HTTP_200_OK)
+
     
     def delete(self, request, id):
         prenda = self.obtener(id)
