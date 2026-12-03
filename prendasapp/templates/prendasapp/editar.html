@@ -48,6 +48,25 @@
             letter-spacing: 2px;
         }
 
+        
+        .errores-contenedor {
+            background-color: rgba(239, 68, 68, 0.1);
+            border: 1px solid #ef4444;
+            color: #f87171;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 25px;
+        }
+
+        .errores-contenedor ul {
+            margin: 0;
+            padding-left: 20px;
+        }
+
+        .errores-contenedor li {
+            margin-bottom: 5px;
+        }
+
         .form-group {
             margin-bottom: 20px;
         }
@@ -170,17 +189,28 @@
     <div class="contenedor">
         <h2>Editar Prenda</h2>
 
+        
+        {% if errores %}
+            <div class="errores-contenedor">
+                <ul>
+                    {% for error in errores %}
+                        <li>{{ error }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endif %}
+
         <form method="POST" enctype="multipart/form-data">
             {% csrf_token %}
 
             <div class="form-group">
                 <label for="nombre">Nombre</label>
-                <input type="text" id="nombre" name="nombre" value="{{ prenda.nombre }}" required>
+                <input type="text" id="nombre" name="nombre" value="{% if datos %}{{ datos.nombre }}{% else %}{{ prenda.nombre }}{% endif %}" required>
             </div>
 
             <div class="form-group">
                 <label for="descripcion">Descripción</label>
-                <textarea id="descripcion" name="descripcion" required>{{ prenda.descripcion }}</textarea>
+                <textarea id="descripcion" name="descripcion" maxlength="250" required>{% if datos %}{{ datos.descripcion }}{% else %}{{ prenda.descripcion }}{% endif %}</textarea>
             </div>
 
             <div class="checkbox-group">
